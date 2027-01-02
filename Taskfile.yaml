@@ -33,9 +33,11 @@ tasks:
         docker run --rm --entrypoint bash {{.IMAGE}} -euo pipefail -c '
           [ "$(id -u)" = 10001 ] || { echo "not running as persona"; exit 1; }
           claude --version; claims version | head -1; js-yaml --version; ssh -V
-          claims order --help | grep -q -- "--auto-merge" || { echo "claims has no order --auto-merge"; exit 1; }
+          # No pipe into grep -q: it stops at the first match, and pipefail then
+          # sometimes reports the broken pipe as a failure.
+          grep -q -- "--auto-merge" <<< "$(claims order --help)" || { echo "claims has no order --auto-merge"; exit 1; }
           for b in persona-report persona-summary persona-cleanup; do test -x /usr/local/bin/$b || { echo "$b missing"; exit 1; }; done
-          claims orders teardown --help | grep -q -- "--auto-merge" || { echo "claims has no orders teardown --auto-merge"; exit 1; }
+          grep -q -- "--auto-merge" <<< "$(claims orders teardown --help)" || { echo "claims has no orders teardown --auto-merge"; exit 1; }
           for t in kubectl gh git vault orders npm npx corepack; do
             if command -v "$t" >/dev/null; then echo "forbidden tool: $t"; exit 1; fi
           done
@@ -71,7 +73,7 @@ tasks:
         # ssh as a uid the image does not know, as run.sh starts it
         docker run --rm --user 54321:54321 -e HOME=/tmp/persona-home --entrypoint bash {{.IMAGE}} -euo pipefail -c '
           mkdir -p "$HOME"; . /usr/local/lib/persona-nss-user
-          ssh -G -l sthings example.invalid | grep -q "^user sthings" || { echo "ssh fails for an unknown uid"; exit 1; }
+          grep -q "^user sthings" <<< "$(ssh -G -l sthings example.invalid)" || { echo "ssh fails for an unknown uid"; exit 1; }
           echo "ssh as unknown uid ok"'
       - |
         # ssh as the image's persona uid with HOME elsewhere, as the Tekton task
@@ -79,7 +81,7 @@ tasks:
         docker run --rm --user 10001:10001 -e HOME=/tmp/persona-home --entrypoint bash {{.IMAGE}} -euo pipefail -c '
           mkdir -p "$HOME/.ssh"; printf "Host *\n  User sthings\n" > "$HOME/.ssh/config"
           . /usr/local/lib/persona-nss-user
-          ssh -G example.invalid | grep -q "^user sthings" || { echo "ssh ignores \$HOME/.ssh/config for uid 10001"; exit 1; }
+          grep -q "^user sthings" <<< "$(ssh -G example.invalid)" || { echo "ssh ignores \$HOME/.ssh/config for uid 10001"; exit 1; }
           echo "ssh as persona uid with HOME elsewhere ok"'
 
 
